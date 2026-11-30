@@ -3,6 +3,7 @@ import 'package:myportofolio_mobile/models/item_homepage.dart';
 import 'package:myportofolio_mobile/screens/achievement_list_screen.dart';
 import 'package:myportofolio_mobile/screens/achievement_form.dart';
 import 'package:myportofolio_mobile/screens/experience_form.dart';
+import 'package:myportofolio_mobile/screens/experience_list_screen.dart';
 import 'package:myportofolio_mobile/services/auth_state.dart';
 import 'package:myportofolio_mobile/widgets/auth_guard.dart';
 import 'package:provider/provider.dart';
@@ -11,6 +12,12 @@ class ItemCard extends StatelessWidget {
   final ItemHomepage item;
 
   const ItemCard(this.item, {super.key});
+
+  // Tombol yang membuka form tambah data: butuh token, jadi wajib login.
+  static const Set<String> _protectedActions = {
+    "Tambah Achievement",
+    "Tambah Pengalaman",
+  };
 
   void _showSnackBar(ScaffoldMessengerState messenger, {String? detail}) {
     // Sembunyikan SnackBar sebelumnya agar pesan tidak menumpuk
@@ -82,8 +89,7 @@ class ItemCard extends StatelessWidget {
 
           _showSnackBar(messenger);
 
-          // Menambah achievement butuh token, jadi minta login terlebih dulu.
-          if (item.name == "Tambah Achievement") {
+          if (_protectedActions.contains(item.name)) {
             final loggedIn = await ensureLoggedIn(context);
             if (!loggedIn || !context.mounted) return;
           }
@@ -93,6 +99,7 @@ class ItemCard extends StatelessWidget {
           final Widget? destination = switch (item.name) {
             "Lihat Achievement" => const AchievementListScreen(),
             "Tambah Achievement" => const AchievementFormPage(),
+            "Lihat Pengalaman" => const ExperienceListScreen(),
             "Tambah Pengalaman" => const ExperienceFormPage(),
             _ => null,
           };

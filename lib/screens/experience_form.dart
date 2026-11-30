@@ -1,5 +1,12 @@
+import 'package:http/http.dart' as http;
 import 'package:material_ui/material_ui.dart';
+import 'package:myportofolio_mobile/models/experience.dart';
+import 'package:myportofolio_mobile/screens/experience_list_screen.dart';
+import 'package:myportofolio_mobile/services/api_client.dart';
+import 'package:myportofolio_mobile/services/auth_state.dart';
+import 'package:myportofolio_mobile/widgets/auth_guard.dart';
 import 'package:myportofolio_mobile/widgets/left_drawer.dart';
+import 'package:provider/provider.dart';
 
 class ExperienceFormPage extends StatefulWidget {
   const ExperienceFormPage({super.key});
@@ -16,26 +23,14 @@ class _ExperienceFormPageState extends State<ExperienceFormPage> {
   final _startDateController = TextEditingController();
   final _endDateController = TextEditingController();
 
-  // Nilai awal mengikuti default pada model Experience di Django.
-  static const String _defaultCategory = 'full-time';
-
   String _title = "";
   String _description = "";
-  String _category = _defaultCategory;
+  String _category = Experience.defaultCategory;
   String _thumbnail = "";
   DateTime? _startedAt;
   DateTime? _endedAt;
   bool _isOngoing = false;
-
-  // Sama dengan EXPERIENCE_CHOICES pada model Django: value -> label.
-  static const Map<String, String> _categories = {
-    'internship': 'Internship',
-    'research': 'Research',
-    'volunteer': 'Volunteer',
-    'part-time': 'Part-Time',
-    'full-time': 'Full-Time',
-    'freelance': 'Freelance',
-  };
+  bool _isSubmitting = false;
 
   @override
   void dispose() {
@@ -75,7 +70,7 @@ class _ExperienceFormPageState extends State<ExperienceFormPage> {
     setState(() {
       _title = "";
       _description = "";
-      _category = _defaultCategory;
+      _category = Experience.defaultCategory;
       _thumbnail = "";
       _startedAt = null;
       _endedAt = null;
@@ -140,37 +135,132 @@ class _ExperienceFormPageState extends State<ExperienceFormPage> {
     );
   }
 
-  void _showSummaryDialog() {
-    showDialog(
+  void _showSnackBar(String message) {
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  // Tanggal dari date picker adalah tengah malam waktu lokal. Dikirim dalam
+  // UTC agar Django (USE_TZ=True, TIME_ZONE='UTC') menyimpan waktu yang sama
+  // dan tidak menolaknya sebagai "masa depan" di zona waktu WIB.
+  Experience _buildExperience() {
+    final thumbnail = _thumbnail.trim();
+    return Experience(
+      title: _title.trim(),
+      description: _description.trim(),
+      category: _category,
+      thumbnail: thumbnail.isEmpty ? null : thumbnail,
+      startedAt: _startedAt!.toUtc(),
+      endedAt: _isOngoing ? null : _endedAt!.toUtc(),
+    );
+  }
+
+  Future<void> _submit() async {
+    if (!_formKey.currentState!.validate()) return;
+
+    // Dependensi diambil sebelum await agar context tidak dipakai setelah
+    // jeda async.
+    final apiClient = context.read<ApiClient>();
+    final authState = context.read<AuthState>();
+
+    final loggedIn = await ensureLoggedIn(context);
+    if (!loggedIn || !mounted) return;
+
+    setState(() {
+      _isSubmitting = true;
+    });
+
+    Experience? created;
+    try {
+      created = await apiClient.createExperience(
+        _buildExperience(),
+        token: authState.token!,
+      );
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      if (e.statusCode == 401) {
+        // Token tidak berlaku lagi (mis. dihapus lewat Django Admin):
+        // hapus sesi lokal lalu minta login ulang.
+        await authState.logout();
+        if (!mounted) return;
+        _showSnackBar('Sesi berakhir, silakan login kembali.');
+        await ensureLoggedIn(context);
+      } else if (e.statusCode == 403) {
+        _showSnackBar(
+          'Hanya pemilik portofolio (superuser) yang bisa menambah pengalaman.',
+        );
+      } else {
+        _showSnackBar('Gagal menyimpan: ${describeApiError(e)}');
+      }
+    } on http.ClientException catch (e) {
+      if (!mounted) return;
+      _showSnackBar(describeApiError(e));
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isSubmitting = false;
+        });
+      }
+    }
+
+    // Dialog ditampilkan setelah _isSubmitting dimatikan, agar spinner tombol
+    // Simpan tidak terus berputar di belakang dialog.
+    if (created != null && mounted) await _showSuccessDialog(created);
+  }
+
+  Future<void> _showSuccessDialog(Experience created) {
+    return showDialog(
       context: context,
-      builder: (context) {
+      builder: (dialogContext) {
         return AlertDialog(
           title: const Text('Pengalaman berhasil ditambahkan!'),
           content: SingleChildScrollView(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                _summaryLine('Judul', _title.trim()),
-                _summaryLine('Deskripsi', _description.trim()),
-                _summaryLine('Kategori', _categories[_category]!),
+                _summaryLine('Judul', created.title),
+                _summaryLine('Deskripsi', created.description),
+                _summaryLine('Kategori', created.categoryLabel),
                 _summaryLine(
                   'Thumbnail',
-                  _thumbnail.trim().isEmpty ? '-' : _thumbnail.trim(),
+                  created.thumbnail == null || created.thumbnail!.isEmpty
+                      ? '-'
+                      : created.thumbnail!,
                 ),
-                _summaryLine('Tanggal Mulai', _formatDate(_startedAt!)),
+                _summaryLine(
+                  'Tanggal Mulai',
+                  _formatDate(created.startedAt.toLocal()),
+                ),
                 _summaryLine(
                   'Tanggal Selesai',
-                  _isOngoing ? 'Masih berlangsung' : _formatDate(_endedAt!),
+                  created.isOngoing
+                      ? 'Masih berlangsung'
+                      : _formatDate(created.endedAt!.toLocal()),
                 ),
               ],
             ),
           ),
           actions: [
             TextButton(
-              child: const Text('OK'),
+              child: const Text('Tambah Lagi'),
               onPressed: () {
-                Navigator.pop(context);
+                Navigator.pop(dialogContext);
                 _resetForm();
+              },
+            ),
+            // Membuka daftar baru sehingga entri yang baru dibuat langsung
+            // termuat dari server.
+            FilledButton(
+              child: const Text('Lihat Daftar'),
+              onPressed: () {
+                Navigator.pop(dialogContext);
+                Navigator.pushReplacement(
+                  context,
+                  MaterialPageRoute(
+                    builder: (context) => const ExperienceListScreen(),
+                  ),
+                );
               },
             ),
           ],
@@ -259,7 +349,7 @@ class _ExperienceFormPageState extends State<ExperienceFormPage> {
               DropdownButtonFormField<String>(
                 decoration: _decoration("Kategori"),
                 initialValue: _category,
-                items: _categories.entries
+                items: Experience.categoryLabels.entries
                     .map(
                       (entry) => DropdownMenuItem(
                         value: entry.key,
@@ -346,12 +436,14 @@ class _ExperienceFormPageState extends State<ExperienceFormPage> {
                   foregroundColor: Colors.white,
                   padding: const EdgeInsets.symmetric(vertical: 14.0),
                 ),
-                onPressed: () {
-                  if (_formKey.currentState!.validate()) {
-                    _showSummaryDialog();
-                  }
-                },
-                child: const Text("Simpan"),
+                onPressed: _isSubmitting ? null : _submit,
+                child: _isSubmitting
+                    ? const SizedBox(
+                        height: 20,
+                        width: 20,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Text("Simpan"),
               ),
             ],
           ),

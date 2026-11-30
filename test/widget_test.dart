@@ -25,7 +25,7 @@ void main() {
     await tester.pumpWidget(buildTestApp());
 
     final cards = tester.widgetList<ItemCard>(find.byType(ItemCard)).toList();
-    expect(cards.length, 4);
+    expect(cards.length, 5);
 
     final colors = cards.map((card) => card.item.color).toSet();
     expect(colors.length, cards.length);
@@ -34,6 +34,7 @@ void main() {
   for (final name in [
     'Lihat Achievement',
     'Tambah Achievement',
+    'Lihat Pengalaman',
     'Tambah Pengalaman',
     'Logout',
   ]) {

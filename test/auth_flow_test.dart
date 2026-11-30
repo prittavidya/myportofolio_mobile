@@ -1,58 +1,11 @@
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:http/http.dart' as http;
 import 'package:material_ui/material_ui.dart';
 import 'package:myportofolio_mobile/screens/achievement_form.dart';
 import 'package:myportofolio_mobile/screens/login_screen.dart';
 
 import 'test_helpers.dart';
-
-// Backend palsu yang meniru endpoint Django: login, logout, dan achievements.
-class _FakeBackend {
-  _FakeBackend({this.createStatus = 201});
-
-  final int createStatus;
-  final requests = <http.Request>[];
-
-  Future<http.Response> handle(http.Request request) async {
-    requests.add(request);
-    final path = request.url.path;
-
-    if (path == '/api/v1/auth/token/') {
-      final body = jsonDecode(request.body) as Map<String, dynamic>;
-      if (body['username'] == 'joanna' && body['password'] == 'benar') {
-        return http.Response(jsonEncode({'token': 'token-joanna'}), 200);
-      }
-      return http.Response(
-        jsonEncode({
-          'non_field_errors': ['Unable to log in with provided credentials.'],
-        }),
-        400,
-      );
-    }
-    if (path == '/api/v1/auth/logout/') {
-      return http.Response('', 204);
-    }
-    if (path == '/api/v1/achievements/' && request.method == 'POST') {
-      if (createStatus != 201) return http.Response('{}', createStatus);
-      final body = jsonDecode(request.body) as Map<String, dynamic>;
-      return http.Response(
-        jsonEncode({
-          ...body,
-          'id': '3f9c1a52-0000-4000-8000-000000000001',
-          'star_count': 0,
-          'is_starred': false,
-        }),
-        201,
-      );
-    }
-    return http.Response('[]', 200);
-  }
-
-  Iterable<http.Request> to(String path) =>
-      requests.where((r) => r.url.path == path);
-}
 
 Finder _field(String label) => find.widgetWithText(TextFormField, label);
 
@@ -112,7 +65,7 @@ void main() {
     testWidgets('Password salah menampilkan SnackBar dan tetap di login', (
       tester,
     ) async {
-      await tester.pumpWidget(buildTestApp(_FakeBackend().handle));
+      await tester.pumpWidget(buildTestApp(FakeBackend().handle));
       await tester.tap(find.text('Tambah Achievement'));
       await tester.pumpAndSettle();
 
@@ -123,7 +76,7 @@ void main() {
     });
 
     testWidgets('Login berhasil lalu langsung membuka form', (tester) async {
-      await tester.pumpWidget(buildTestApp(_FakeBackend().handle));
+      await tester.pumpWidget(buildTestApp(FakeBackend().handle));
 
       await _openFormLoggedIn(tester);
 
@@ -134,7 +87,7 @@ void main() {
     testWidgets('Setelah login, form dibuka tanpa diminta login lagi', (
       tester,
     ) async {
-      await tester.pumpWidget(buildTestApp(_FakeBackend().handle));
+      await tester.pumpWidget(buildTestApp(FakeBackend().handle));
       await _openFormLoggedIn(tester);
 
       // Kembali ke menu dengan tombol Back perangkat (AppBar form
@@ -153,7 +106,7 @@ void main() {
     testWidgets('Opsi Login berganti menjadi Logout setelah login', (
       tester,
     ) async {
-      final backend = _FakeBackend();
+      final backend = FakeBackend();
       await tester.pumpWidget(buildTestApp(backend.handle));
 
       await _openDrawer(tester);
@@ -179,7 +132,7 @@ void main() {
     });
 
     testWidgets('Add Achievement di drawer dilindungi login', (tester) async {
-      await tester.pumpWidget(buildTestApp(_FakeBackend().handle));
+      await tester.pumpWidget(buildTestApp(FakeBackend().handle));
       await _openDrawer(tester);
 
       await tester.tap(find.text('Add Achievement'));
@@ -193,7 +146,7 @@ void main() {
 
   group('Kartu Logout', () {
     testWidgets('Mencabut token saat sudah login', (tester) async {
-      final backend = _FakeBackend();
+      final backend = FakeBackend();
       await tester.pumpWidget(buildTestApp(backend.handle));
       await _openFormLoggedIn(tester);
       // Kembali ke menu dengan tombol Back perangkat (AppBar form
@@ -219,7 +172,7 @@ void main() {
     testWidgets('Input tidak valid ditolak dan tidak dikirim ke server', (
       tester,
     ) async {
-      final backend = _FakeBackend();
+      final backend = FakeBackend();
       await tester.pumpWidget(buildTestApp(backend.handle));
       await _openFormLoggedIn(tester);
 
@@ -239,7 +192,7 @@ void main() {
     testWidgets('Input valid dikirim dengan token dan menampilkan dialog', (
       tester,
     ) async {
-      final backend = _FakeBackend();
+      final backend = FakeBackend();
       await tester.pumpWidget(buildTestApp(backend.handle));
       await _openFormLoggedIn(tester);
 
@@ -265,7 +218,7 @@ void main() {
 
     testWidgets('Respons 403 menampilkan pesan hak akses', (tester) async {
       await tester.pumpWidget(
-        buildTestApp(_FakeBackend(createStatus: 403).handle),
+        buildTestApp(FakeBackend(createStatus: 403).handle),
       );
       await _openFormLoggedIn(tester);
 
@@ -285,7 +238,7 @@ void main() {
       tester,
     ) async {
       await tester.pumpWidget(
-        buildTestApp(_FakeBackend(createStatus: 401).handle),
+        buildTestApp(FakeBackend(createStatus: 401).handle),
       );
       await _openFormLoggedIn(tester);
 

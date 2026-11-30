@@ -14,6 +14,7 @@ class MyHomePage extends StatelessWidget {
   final List<ItemHomepage> items = const [
     ItemHomepage("Lihat Achievement", Icons.emoji_events, Colors.blue),
     ItemHomepage("Tambah Achievement", Icons.add_circle, Colors.green),
+    ItemHomepage("Lihat Pengalaman", Icons.work_history, Colors.deepPurple),
     ItemHomepage("Tambah Pengalaman", Icons.work, Colors.orange),
     ItemHomepage("Logout", Icons.logout, Colors.red),
   ];

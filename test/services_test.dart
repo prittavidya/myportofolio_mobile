@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:myportofolio_mobile/models/achievement.dart';
+import 'package:myportofolio_mobile/models/experience.dart';
 import 'package:myportofolio_mobile/services/api_client.dart';
 import 'package:myportofolio_mobile/services/auth_state.dart';
 
@@ -178,6 +179,115 @@ void main() {
       await auth.logout();
 
       expect(calls, 0);
+    });
+  });
+
+  group('ApiClient experiences', () {
+    test('getExperiences mem-parsing tanggal dan field opsional', () async {
+      final api = fakeApiClient(
+        (_) async => http.Response(
+          jsonEncode([
+            {
+              'id': '3f9c1a52-0000-4000-8000-000000000009',
+              'title': 'Asisten Dosen PBP',
+              'description': 'Membantu mahasiswa.',
+              'category': 'part-time',
+              'thumbnail': null,
+              'started_at': '2026-02-01T00:00:00Z',
+              'ended_at': null,
+              'is_ongoing': true,
+            },
+          ]),
+          200,
+        ),
+      );
+
+      final experience = (await api.getExperiences()).single;
+
+      expect(experience.title, 'Asisten Dosen PBP');
+      expect(experience.categoryLabel, 'Part-Time');
+      expect(experience.thumbnail, isNull);
+      expect(experience.startedAt, DateTime.utc(2026, 2, 1));
+      expect(experience.isOngoing, isTrue);
+    });
+
+    test('createExperience mengirim token dan kunci snake_case', () async {
+      late http.Request sent;
+      final api = fakeApiClient((request) async {
+        sent = request;
+        final body = jsonDecode(request.body) as Map<String, dynamic>;
+        return http.Response(
+          jsonEncode({...body, 'id': 'baru', 'is_ongoing': false}),
+          201,
+        );
+      });
+
+      final created = await api.createExperience(
+        Experience(
+          id: 'tidak-boleh-dikirim',
+          title: 'Software Engineer Intern',
+          description: 'Membangun aplikasi mobile.',
+          category: 'internship',
+          startedAt: DateTime.utc(2025, 6, 1),
+          endedAt: DateTime.utc(2025, 8, 31),
+        ),
+        token: 'abc123',
+      );
+
+      expect(sent.url.path, '/api/v1/experiences/');
+      expect(sent.headers['Authorization'], 'Token abc123');
+      expect(jsonDecode(sent.body), {
+        'title': 'Software Engineer Intern',
+        'description': 'Membangun aplikasi mobile.',
+        'category': 'internship',
+        'thumbnail': null,
+        'started_at': '2025-06-01T00:00:00.000Z',
+        'ended_at': '2025-08-31T00:00:00.000Z',
+      });
+      expect(created.id, 'baru');
+      expect(created.isOngoing, isFalse);
+    });
+
+    test('fromJson memakai kategori default jika kosong', () {
+      final experience = Experience.fromJson({
+        'title': 'A',
+        'description': 'B',
+        'started_at': '2026-02-01T00:00:00Z',
+      });
+      expect(experience.category, Experience.defaultCategory);
+    });
+  });
+
+  group('Pesan error', () {
+    test('validationDetail menggabungkan pesan validasi DRF', () {
+      final error = ApiException(
+        400,
+        jsonEncode({
+          'title': ['Field ini tidak boleh kosong.'],
+          'ended_at': 'Tanggal selesai salah.',
+        }),
+      );
+      expect(
+        error.validationDetail,
+        'Field ini tidak boleh kosong. Tanggal selesai salah.',
+      );
+      expect(describeApiError(error), error.validationDetail);
+    });
+
+    test('validationDetail null untuk body non-JSON atau status lain', () {
+      expect(const ApiException(400, '<html>').validationDetail, isNull);
+      expect(const ApiException(500, '{"a": ["b"]}').validationDetail, isNull);
+      expect(
+        describeApiError(const ApiException(500, '<html>')),
+        'Terjadi kesalahan pada server.',
+      );
+    });
+
+    test('describeApiError untuk kegagalan koneksi', () {
+      expect(
+        describeApiError(http.ClientException('Connection refused')),
+        startsWith('Tidak dapat terhubung ke server'),
+      );
     });
   });
 }
